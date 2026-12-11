@@ -11,7 +11,7 @@ const ROLE_SECTION_COPY = {
   L2_INTERVIEWER: 'Technical round 2',
   MANAGERIAL_INTERVIEWER: 'Managerial discussions',
   HR: 'Closing conversations',
-  VOLUNTEER: 'One GD/L1 team — call students and tell them results',
+  VOLUNTEER: 'One GD/L1 team — see results and tell students',
 };
 
 const emptyForm = {

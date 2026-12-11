@@ -89,7 +89,7 @@ export const ROLE_CATALOG = [
     id: 'VOLUNTEER',
     label: 'Volunteer',
     short: 'Volunteer',
-    summary: 'Assigned to one GD/L1 team. Call students in and tell them their results. No marking.',
+    summary: 'Assigned to one GD/L1 team. View results only so they can tell students. No marking or call-in.',
     round: null,
     canSeeAllDrives: false,
     canManageSetup: false,

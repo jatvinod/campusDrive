@@ -45,7 +45,7 @@ export const ROLE_CATALOG = [
     id: 'VOLUNTEER',
     label: 'Volunteer',
     short: 'Volunteer',
-    summary: 'Assigned to one GD/L1 team. Call students in and tell them their results.',
+    summary: 'Assigned to one GD/L1 team. View results only and tell students. No marking.',
     round: null,
   },
 ];
