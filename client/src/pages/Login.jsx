@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
+import Brand from '../components/Brand';
 
 const STEPS = [
   'Student onboarding',
@@ -51,10 +52,7 @@ export default function Login() {
   return (
     <div className="login-page">
       <section className="login-story">
-        <div className="login-brand">
-          <span>CD</span>
-          <div><strong>Campus Drive</strong><small>Company desk</small></div>
-        </div>
+        <Brand to={null} as="div" variant="full" className="login-brand" subtitle="Company desk" />
         <div className="story-copy">
           <p className="story-eyebrow">Campus visit</p>
           <h1>Run the college visit in one place.</h1>

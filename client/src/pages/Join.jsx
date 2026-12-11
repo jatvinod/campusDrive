@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, formatDate } from '../api';
 import { YEARS } from '../stages';
+import Brand from '../components/Brand';
 
 export default function Join() {
   const { driveId } = useParams();
@@ -45,7 +46,7 @@ export default function Join() {
   return (
     <main className="wrap">
       <section className="card cover-card stack" style={{ margin: '0 auto' }}>
-        <div className="brand"><span className="mark">CD</span> Campus Drive</div>
+        <Brand to={null} as="div" variant="full" />
         {drive && (
           <>
             <h1>{drive.collegeName}</h1>

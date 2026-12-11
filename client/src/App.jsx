@@ -13,6 +13,7 @@ import VolunteerHome from './pages/VolunteerHome';
 import Join from './pages/Join';
 import Status from './pages/Status';
 import Moderator from './pages/Moderator';
+import Brand from './components/Brand';
 
 const AuthContext = createContext({ user: null, loading: true });
 
@@ -37,8 +38,7 @@ export function Header({ authed = false, action = null }) {
     return (
       <header className="topbar">
         <div className="topbar-title">
-          <strong>Campus Drive</strong>
-          <span>Company desk</span>
+          <Brand to={null} as="div" variant="full" subtitle="Company desk" />
         </div>
         {action}
       </header>
@@ -46,7 +46,7 @@ export function Header({ authed = false, action = null }) {
   }
   return (
     <header className="topbar">
-      <Link to="/" className="brand"><span className="mark">CD</span> Campus Drive</Link>
+      <Brand to="/" variant="full" className="topbar-brand" />
       <Link to="/status">Check status</Link>
     </header>
   );
@@ -96,10 +96,12 @@ function CompanyShell({ children }) {
           <span className="sr-only">{navOpen ? 'Close menu' : 'Open menu'}</span>
           <span aria-hidden="true">{navOpen ? '✕' : '☰'}</span>
         </button>
-        <Link to="/" className="mobile-brand" onClick={() => setNavOpen(false)}>
-          <span className="mark">CD</span>
-          <strong>Campus Drive</strong>
-        </Link>
+        <Brand
+          to="/"
+          variant="full"
+          className="mobile-brand"
+          onClick={() => setNavOpen(false)}
+        />
         <span className="mobile-role">{deskUser ? (user?.roleLabel || 'Desk') : (user?.roleLabel || 'Admin')}</span>
       </header>
 
@@ -112,10 +114,13 @@ function CompanyShell({ children }) {
       />
 
       <aside id="app-sidebar" className="sidebar">
-        <Link to="/" className="brand" onClick={() => setNavOpen(false)}>
-          <span className="mark">CD</span>
-          <span><strong>Campus Drive</strong><small>{deskUser ? (user?.roleLabel || 'Desk') : 'Recruitment'}</small></span>
-        </Link>
+        <Brand
+          to="/"
+          variant="full"
+          className="brand sidebar-brand"
+          subtitle={deskUser ? (user?.roleLabel || 'Desk') : 'Recruitment'}
+          onClick={() => setNavOpen(false)}
+        />
         <nav>
           <NavLink to="/" end onClick={() => setNavOpen(false)}>
             <span className="nav-ico" aria-hidden="true">▣</span>
