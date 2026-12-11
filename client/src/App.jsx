@@ -141,7 +141,10 @@ function CompanyShell({ children }) {
                 <span className="nav-ico" aria-hidden="true">◉</span>
                 User Management
               </NavLink>
-              <span className="nav-quiet"><span className="nav-ico" aria-hidden="true">⚙</span>Settings</span>
+              <NavLink to="/settings" onClick={() => setNavOpen(false)}>
+                <span className="nav-ico" aria-hidden="true">⚙</span>
+                Settings
+              </NavLink>
             </>
           )}
         </nav>
@@ -231,6 +234,7 @@ export default function App() {
         <Route path="/candidates/:studentId" element={<RequireAdmin><CompanyShell><CandidateDetail /></CompanyShell></RequireAdmin>} />
         <Route path="/reports" element={<RequireAdmin><CompanyShell><Reports /></CompanyShell></RequireAdmin>} />
         <Route path="/users" element={<RequireAdmin><CompanyShell><Users /></CompanyShell></RequireAdmin>} />
+        <Route path="/settings" element={<RequireAdmin><CompanyShell><Users mode="settings" /></CompanyShell></RequireAdmin>} />
         <Route path="/drives/:driveId" element={<RequireAdmin><CompanyShell><DriveDesk /></CompanyShell></RequireAdmin>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../App';
 import { ROLE_CATALOG } from '../roles';
@@ -22,12 +22,15 @@ const emptyForm = {
   driveId: '',
 };
 
-export default function Users() {
-  const { user: me, loading: authLoading } = useAuth();
+export default function Users({ mode = 'users' } = {}) {
+  const { user: me, loading: authLoading, setUser } = useAuth();
+  const navigate = useNavigate();
+  const isSettings = mode === 'settings';
   const [roles, setRoles] = useState([]);
   const [users, setUsers] = useState([]);
   const [drives, setDrives] = useState([]);
   const [form, setForm] = useState(emptyForm);
+  const [password, setPassword] = useState({ current: '', next: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('ALL');
@@ -73,6 +76,21 @@ export default function Users() {
     } catch (err) {
       setError(err.message);
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function changePassword(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/password', { method: 'POST', body: password });
+      setPassword({ current: '', next: '' });
+      setUser?.(null);
+      navigate('/login', { replace: true });
+    } catch (err) {
+      setError(err.message);
       setBusy(false);
     }
   }
@@ -125,8 +143,12 @@ export default function Users() {
       <header className="dash-top">
         <div className="dash-top-left">
           <p className="dash-kicker">Campus recruitment portal</p>
-          <h1>User management</h1>
-          <p className="dash-sub">GD and interview desks get a login automatically. Default password is campus123.</p>
+          <h1>{isSettings ? 'Settings' : 'User management'}</h1>
+          <p className="dash-sub">
+            {isSettings
+              ? 'Manage admin password, add people, and reset desk logins.'
+              : 'GD and interview desks get a login automatically. Default password is campus123.'}
+          </p>
         </div>
         <div className="dash-top-right">
           <Link className="button" to="/">Dashboard</Link>
@@ -135,6 +157,42 @@ export default function Users() {
 
       <main className="dash-main stack">
         {error && <p className="banner">{error}</p>}
+
+        {isSettings && (
+          <section className="card stack">
+            <div className="section-head">
+              <h2>Admin password</h2>
+            </div>
+            <form className="form-grid" onSubmit={changePassword}>
+              <label>
+                <span>Current password</span>
+                <input
+                  type="password"
+                  value={password.current}
+                  onChange={(event) => setPassword((current) => ({ ...current, current: event.target.value }))}
+                  required
+                  autoComplete="current-password"
+                />
+              </label>
+              <label>
+                <span>New password</span>
+                <input
+                  type="password"
+                  value={password.next}
+                  onChange={(event) => setPassword((current) => ({ ...current, next: event.target.value }))}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                />
+              </label>
+              <div className="row">
+                <button className="primary" type="submit" disabled={busy}>
+                  {busy ? 'Saving…' : 'Update password'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
 
         <section className="card">
           <div className="section-head">
