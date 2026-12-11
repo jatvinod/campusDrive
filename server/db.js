@@ -1814,18 +1814,23 @@ export function volunteerDesk(user) {
     .map((student, index) => {
       const gdResult = (student.evaluations || []).find((item) => item.stage === 'GD') || null;
       const l1Result = (student.evaluations || []).find((item) => item.stage === 'L1') || null;
-      const later = (student.evaluations || []).filter((item) => !['GD', 'L1'].includes(item.stage));
+      const l2Result = (student.evaluations || []).find((item) => item.stage === 'L2') || null;
+      const managerialResult = (student.evaluations || []).find((item) => item.stage === 'MANAGERIAL') || null;
+      const hrResult = (student.evaluations || []).find((item) => item.stage === 'HR') || null;
       return {
         ...student,
         serial: index + 1,
         call: calls.get(student.id) || null,
         gdResult,
         l1Result,
-        laterResults: later,
+        l2Result,
+        managerialResult,
+        hrResult,
         resultSummary: [
           gdResult ? `GD: ${gdResult.decision}` : 'GD: waiting',
           l1Result ? `L1: ${l1Result.decision}` : (gdResult?.decision === 'CLEARED' ? 'L1: waiting' : 'L1: —'),
-          ...later.map((item) => `${item.stage}: ${item.decision}`),
+          l2Result ? `L2: ${l2Result.decision}` : (l1Result?.decision === 'CLEARED' ? 'L2: waiting' : 'L2: —'),
+          managerialResult ? `Managerial: ${managerialResult.decision}` : 'Managerial: —',
         ].join(' · '),
       };
     });
@@ -1837,6 +1842,7 @@ export function volunteerDesk(user) {
     informed: students.filter((item) => item.call === 'DONE').length,
     gdCleared: students.filter((item) => item.gdResult?.decision === 'CLEARED').length,
     l1Cleared: students.filter((item) => item.l1Result?.decision === 'CLEARED').length,
+    l2Cleared: students.filter((item) => item.l2Result?.decision === 'CLEARED').length,
   };
   return {
     kind: 'volunteer',

@@ -49,6 +49,11 @@ export default function VolunteerHome() {
       if (filter === 'L1_CLEAR' && student.l1Result?.decision !== 'CLEARED') return false;
       if (filter === 'L1_OUT' && student.l1Result?.decision !== 'NOT_CLEARED') return false;
       if (filter === 'L1_WAIT' && !(student.gdResult?.decision === 'CLEARED' && !student.l1Result)) return false;
+      if (filter === 'L2_CLEAR' && student.l2Result?.decision !== 'CLEARED') return false;
+      if (filter === 'L2_OUT' && student.l2Result?.decision !== 'NOT_CLEARED') return false;
+      if (filter === 'L2_WAIT' && !(student.l1Result?.decision === 'CLEARED' && !student.l2Result)) return false;
+      if (filter === 'MGR_CLEAR' && student.managerialResult?.decision !== 'CLEARED') return false;
+      if (filter === 'MGR_OUT' && student.managerialResult?.decision !== 'NOT_CLEARED') return false;
       if (!q) return true;
       return (
         student.fullName.toLowerCase().includes(q)
@@ -100,12 +105,7 @@ export default function VolunteerHome() {
           <article className="stat-card"><div><span>On your team</span><strong>{stats.assigned || 0}</strong></div></article>
           <article className="stat-card"><div><span>GD cleared</span><strong>{stats.gdCleared || 0}</strong></div></article>
           <article className="stat-card"><div><span>L1 cleared</span><strong>{stats.l1Cleared || 0}</strong></div></article>
-          <article className="stat-card">
-            <div>
-              <span>Still in GD</span>
-              <strong>{(desk.students || []).filter((item) => !item.gdResult).length}</strong>
-            </div>
-          </article>
+          <article className="stat-card"><div><span>L2 cleared</span><strong>{stats.l2Cleared || 0}</strong></div></article>
         </section>
 
         <section className="card live-card stack">
@@ -126,6 +126,11 @@ export default function VolunteerHome() {
                 <option value="L1_WAIT">Waiting for L1 result</option>
                 <option value="L1_CLEAR">L1 cleared</option>
                 <option value="L1_OUT">L1 not cleared</option>
+                <option value="L2_WAIT">Waiting for L2 result</option>
+                <option value="L2_CLEAR">L2 cleared</option>
+                <option value="L2_OUT">L2 not cleared</option>
+                <option value="MGR_CLEAR">Managerial cleared</option>
+                <option value="MGR_OUT">Managerial not cleared</option>
               </select>
             </label>
             <label className="drive-pick" style={{ flex: 1, minWidth: 180 }}>
@@ -154,7 +159,8 @@ export default function VolunteerHome() {
                     <th>Appearing for</th>
                     <th>GD</th>
                     <th>L1</th>
-                    <th>Later</th>
+                    <th>L2</th>
+                    <th>Managerial</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -176,16 +182,8 @@ export default function VolunteerHome() {
                       </td>
                       <td>{resultChip('GD', student.gdResult)}</td>
                       <td>{resultChip('L1', student.l1Result)}</td>
-                      <td>
-                        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                          {(student.laterResults || []).length === 0 && <span className="muted">—</span>}
-                          {(student.laterResults || []).map((item) => (
-                            <span key={item.stage} className={`pill ${toneFor(item.decision)}`}>
-                              {STAGE_BY_ID[item.stage]?.short || item.stage}: {decisionLabel(item.decision, item.stage)}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
+                      <td>{resultChip('L2', student.l2Result)}</td>
+                      <td>{resultChip('MANAGERIAL', student.managerialResult)}</td>
                     </tr>
                   ))}
                 </tbody>
