@@ -2468,3 +2468,105 @@ export function findByRegAndPhone(regNo, phone) {
   const drive = getDrive(student.driveId);
   return { student, drive };
 }
+
+export function getSlackWebhookUrl() {
+  return String(setting('slack_webhook_url') || process.env.SLACK_WEBHOOK_URL || '').trim();
+}
+
+export function getBackupSettings() {
+  const webhook = getSlackWebhookUrl();
+  return {
+    intervalMinutes: Number(process.env.BACKUP_INTERVAL_MINUTES || 10) || 10,
+    backupDir: process.env.BACKUP_DIR || path.join('data', 'backups'),
+    hasWebhook: Boolean(webhook),
+    webhookHint: webhook ? `…${webhook.slice(-12)}` : '',
+  };
+}
+
+export function saveBackupSettings(input = {}) {
+  if (Object.prototype.hasOwnProperty.call(input, 'slackWebhookUrl')) {
+    const value = String(input.slackWebhookUrl || '').trim();
+    if (value && !/^https:\/\/hooks\.slack\.com\//i.test(value)) {
+      throw httpError(400, 'Slack webhook must start with https://hooks.slack.com/');
+    }
+    putSetting('slack_webhook_url', value);
+  }
+  return getBackupSettings();
+}
+
+export function createDatabaseBackup(destPath) {
+  const abs = path.resolve(destPath);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  if (fs.existsSync(abs)) fs.unlinkSync(abs);
+  db.exec('PRAGMA wal_checkpoint(FULL)');
+  db.exec(`VACUUM INTO '${abs.replace(/'/g, "''")}'`);
+  return abs;
+}
+
+export function safetyDigests() {
+  const rows = db.prepare('SELECT * FROM drives WHERE active != 0 ORDER BY visit_date DESC, id DESC').all();
+  return rows.map((row) => {
+    const drive = driveFrom(row);
+    const students = listStudents(drive.id);
+    const reports = driveReports(drive.id);
+    const byRound = (drive.process || []).map((stage) => {
+      const cleared = students.filter((student) => student.evaluations.some((item) => (
+        item.stage === stage && (item.decision === 'CLEARED' || item.decision === 'SELECTED')
+      ))).length;
+      return { stage, cleared };
+    });
+    const selected = students
+      .filter((student) => student.outcome === 'SELECTED')
+      .map((student) => ({
+        fullName: student.fullName,
+        regNo: student.regNo,
+        branch: student.branch || '',
+        phone: student.phone || '',
+      }))
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+    return {
+      collegeName: drive.collegeName,
+      visitDate: drive.visitDate,
+      overview: reports.overview,
+      byRound,
+      selected,
+    };
+  });
+}
+
+export function safetyCsv(digests = safetyDigests()) {
+  const header = ['College', 'Visit date', 'Registration', 'Name', 'Phone', 'Branch', 'Outcome', 'Round clears'];
+  const lines = [header.join(',')];
+  const cell = (value) => {
+    const text = String(value ?? '');
+    if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    return text;
+  };
+  for (const digest of digests) {
+    for (const person of digest.selected) {
+      lines.push([
+        digest.collegeName,
+        digest.visitDate,
+        person.regNo,
+        person.fullName,
+        person.phone,
+        person.branch,
+        'SELECTED',
+        digest.byRound.map((row) => `${row.stage}:${row.cleared}`).join(' '),
+      ].map(cell).join(','));
+    }
+    if (!digest.selected.length) {
+      lines.push([
+        digest.collegeName,
+        digest.visitDate,
+        '',
+        '(none selected yet)',
+        '',
+        '',
+        '',
+        digest.byRound.map((row) => `${row.stage}:${row.cleared}`).join(' '),
+      ].map(cell).join(','));
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}

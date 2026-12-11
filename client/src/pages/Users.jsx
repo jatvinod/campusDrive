@@ -33,6 +33,8 @@ export default function Users({ mode = 'users' } = {}) {
   const [gdTeams, setGdTeams] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [password, setPassword] = useState({ current: '', next: '' });
+  const [backup, setBackup] = useState({ hasWebhook: false, webhookHint: '', intervalMinutes: 10, slackWebhookUrl: '' });
+  const [backupNote, setBackupNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('ALL');
@@ -51,14 +53,24 @@ export default function Users({ mode = 'users' } = {}) {
   }
 
   function load() {
-    return Promise.all([
+    const tasks = [
       api('/api/roles'),
       api('/api/users'),
       api('/api/drives'),
-    ]).then(async ([roleData, userData, driveData]) => {
+    ];
+    if (isSettings) tasks.push(api('/api/settings/backup'));
+    return Promise.all(tasks).then(async ([roleData, userData, driveData, backupData]) => {
       setRoles(roleData.roles || []);
       setUsers(userData.users || []);
       setDrives(driveData.drives || []);
+      if (backupData) {
+        setBackup((current) => ({
+          ...current,
+          hasWebhook: Boolean(backupData.hasWebhook),
+          webhookHint: backupData.webhookHint || '',
+          intervalMinutes: backupData.intervalMinutes || 10,
+        }));
+      }
       const volunteerDriveId = (userData.users || []).find((item) => item.role === 'VOLUNTEER' && item.driveId)?.driveId
         || driveData.drives?.[0]?.id
         || null;
@@ -77,7 +89,7 @@ export default function Users({ mode = 'users' } = {}) {
 
   useEffect(() => {
     if (me?.role === 'ADMIN') load();
-  }, [me?.role]);
+  }, [me?.role, isSettings]);
 
   if (authLoading) return <main className="dash-main"><p className="muted">Loading…</p></main>;
   if (!me || me.role !== 'ADMIN') return <Navigate to="/" replace />;
@@ -125,6 +137,55 @@ export default function Users({ mode = 'users' } = {}) {
       navigate('/login', { replace: true });
     } catch (err) {
       setError(err.message);
+      setBusy(false);
+    }
+  }
+
+  async function saveBackup(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setBackupNote('');
+    try {
+      const data = await api('/api/settings/backup', {
+        method: 'PUT',
+        body: { slackWebhookUrl: backup.slackWebhookUrl },
+      });
+      setBackup((current) => ({
+        ...current,
+        slackWebhookUrl: '',
+        hasWebhook: Boolean(data.hasWebhook),
+        webhookHint: data.webhookHint || '',
+        intervalMinutes: data.intervalMinutes || 10,
+      }));
+      setBackupNote(data.hasWebhook
+        ? 'Slack webhook saved. Digests will post every 10 minutes with each backup.'
+        : 'Webhook cleared. File backups still run every 10 minutes on the server.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runBackupNow() {
+    setBusy(true);
+    setError('');
+    setBackupNote('');
+    try {
+      const data = await api('/api/settings/backup/run', { method: 'POST', body: {} });
+      const slack = data.summary?.slack;
+      const selected = (data.summary?.drives || []).reduce((n, d) => n + (d.selected || 0), 0);
+      setBackupNote(
+        slack?.sent
+          ? `Backup saved and Slack updated (${selected} selected).`
+          : slack?.error
+            ? `Backup saved (${selected} selected). Slack: ${slack.error}`
+            : `Backup saved (${selected} selected). Add a Slack webhook to also post digests.`,
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
       setBusy(false);
     }
   }
@@ -228,39 +289,73 @@ export default function Users({ mode = 'users' } = {}) {
         {error && <p className="banner">{error}</p>}
 
         {isSettings && (
-          <section className="card stack">
-            <div className="section-head">
-              <h2>Admin password</h2>
-            </div>
-            <form className="form-grid" onSubmit={changePassword}>
-              <label>
-                <span>Current password</span>
-                <input
-                  type="password"
-                  value={password.current}
-                  onChange={(event) => setPassword((current) => ({ ...current, current: event.target.value }))}
-                  required
-                  autoComplete="current-password"
-                />
-              </label>
-              <label>
-                <span>New password</span>
-                <input
-                  type="password"
-                  value={password.next}
-                  onChange={(event) => setPassword((current) => ({ ...current, next: event.target.value }))}
-                  required
-                  minLength={6}
-                  autoComplete="new-password"
-                />
-              </label>
-              <div className="row">
-                <button className="primary" type="submit" disabled={busy}>
-                  {busy ? 'Saving…' : 'Update password'}
-                </button>
+          <>
+            <section className="card stack">
+              <div className="section-head">
+                <h2>Drive-day backups</h2>
               </div>
-            </form>
-          </section>
+              <p className="muted">
+                Every {backup.intervalMinutes || 10} minutes the server saves a SQLite + CSV snapshot under
+                {' '}<code>data/backups</code> (kept for about 6 hours). With a Slack webhook it also posts selected
+                candidates and round counts.
+              </p>
+              <form className="form-grid" onSubmit={saveBackup}>
+                <label className="full">
+                  <span>Slack incoming webhook URL</span>
+                  <input
+                    type="url"
+                    value={backup.slackWebhookUrl}
+                    onChange={(event) => setBackup((current) => ({ ...current, slackWebhookUrl: event.target.value }))}
+                    placeholder={backup.hasWebhook ? `Saved ${backup.webhookHint}` : 'https://hooks.slack.com/services/...'}
+                    autoComplete="off"
+                  />
+                </label>
+                <div className="row">
+                  <button className="primary" type="submit" disabled={busy}>
+                    {busy ? 'Saving…' : 'Save webhook'}
+                  </button>
+                  <button className="button" type="button" disabled={busy} onClick={runBackupNow}>
+                    Run backup now
+                  </button>
+                </div>
+              </form>
+              {backupNote && <p className="muted">{backupNote}</p>}
+            </section>
+
+            <section className="card stack">
+              <div className="section-head">
+                <h2>Admin password</h2>
+              </div>
+              <form className="form-grid" onSubmit={changePassword}>
+                <label>
+                  <span>Current password</span>
+                  <input
+                    type="password"
+                    value={password.current}
+                    onChange={(event) => setPassword((current) => ({ ...current, current: event.target.value }))}
+                    required
+                    autoComplete="current-password"
+                  />
+                </label>
+                <label>
+                  <span>New password</span>
+                  <input
+                    type="password"
+                    value={password.next}
+                    onChange={(event) => setPassword((current) => ({ ...current, next: event.target.value }))}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                  />
+                </label>
+                <div className="row">
+                  <button className="primary" type="submit" disabled={busy}>
+                    {busy ? 'Saving…' : 'Update password'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </>
         )}
 
         <section className="card">

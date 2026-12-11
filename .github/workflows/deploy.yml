@@ -37,7 +37,8 @@ jobs:
             package.json \
             package-lock.json \
             server \
-            client/dist
+            client/dist \
+            deploy/server
           echo "$GITHUB_SHA" > release/REVISION
 
       - uses: actions/upload-artifact@v4

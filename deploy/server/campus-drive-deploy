@@ -95,11 +95,18 @@ if [[ -f "$TARGET/data-before.tar.gz" ]]; then
   rm -rf "$STAGE_DATA"
   tar -xzf "$TARGET/data-before.tar.gz" -C "$TARGET/stage"
 fi
+# Keep rolling drive-day snapshots across deploys
+mkdir -p "$STAGE_DATA/backups"
 
 rm -rf "$APP"
 mkdir -p "$APP_DIR"
 mv "$TARGET/stage" "$APP"
 chown -R www-data:www-data "$APP"
+# Refresh unit file when shipped in the release (optional)
+if [[ -f "$APP/deploy/server/campus-drive.service" ]]; then
+  install -m 644 "$APP/deploy/server/campus-drive.service" /etc/systemd/system/campus-drive.service
+  systemctl daemon-reload
+fi
 systemctl start "$SERVICE"
 
 log "Waiting for the API to answer"

@@ -5,6 +5,7 @@ import multer from 'multer';
 import { ROUND_LABEL, publicMessage } from './progress.js';
 import { readStudentSheet, templateWorkbook } from './sheet.js';
 import * as store from './db.js';
+import { runSafetyNet, startBackupScheduler } from './backup.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -393,9 +394,29 @@ function lanAddresses() {
   }
 }
 
+app.get('/api/settings/backup', wrap((req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json(store.getBackupSettings());
+}));
+
+app.put('/api/settings/backup', wrap((req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json(store.saveBackupSettings({
+    slackWebhookUrl: req.body?.slackWebhookUrl,
+  }));
+}));
+
+app.post('/api/settings/backup/run', wrap((req, res, next) => {
+  if (!requireAdmin(req, res)) return;
+  runSafetyNet(store, { forceSlack: true })
+    .then((summary) => res.json({ ok: true, summary }))
+    .catch(next);
+}));
+
 app.listen(port, '0.0.0.0', () => {
   console.log(`Campus Drive API on http://localhost:${port}`);
   for (const address of lanAddresses()) {
     console.log(`Campus Drive API on LAN http://${address}:${port}`);
   }
+  startBackupScheduler(store);
 });
