@@ -1,0 +1,106 @@
+name: Build and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build the web app
+        run: npm run build
+
+      - name: Bundle the release
+        run: |
+          mkdir release
+          tar -czf release/app.tar.gz \
+            package.json \
+            package-lock.json \
+            server \
+            client/dist
+          echo "$GITHUB_SHA" > release/REVISION
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          retention-days: 14
+
+  deploy:
+    name: Deploy to campus.sanviitechmet.com
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main'
+      && github.event_name != 'pull_request'
+      && github.actor == 'jatvinod'
+      && github.triggering_actor == 'jatvinod'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: production-campus-drive
+      cancel-in-progress: false
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release
+
+      - name: Set up SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host production
+            HostName $DEPLOY_HOST
+            User $DEPLOY_USER
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Upload the release
+        run: |
+          RELEASE="${GITHUB_SHA::12}-run${GITHUB_RUN_NUMBER}"
+          echo "RELEASE=$RELEASE" >> "$GITHUB_ENV"
+          ssh production "mkdir -p incoming/$RELEASE"
+          scp release/app.tar.gz release/REVISION "production:incoming/$RELEASE/"
+
+      - name: Install the release on the server
+        run: ssh production "sudo /usr/local/sbin/campus-drive-deploy $RELEASE"
+
+      - name: Check the live site
+        run: |
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://campus.sanviitechmet.com/api/login-hint || true)
+            if [ "$code" = "200" ]; then echo "Campus Drive is answering through nginx."; exit 0; fi
+            sleep 3
+          done
+          echo "The live site did not answer as expected (last status: $code)."
+          exit 1
