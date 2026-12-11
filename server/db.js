@@ -160,6 +160,9 @@ const userColumns = db.prepare('PRAGMA table_info(users)').all();
 if (!userColumns.some((column) => column.name === 'password_plain')) {
   db.exec('ALTER TABLE users ADD COLUMN password_plain TEXT');
 }
+if (!userColumns.some((column) => column.name === 'team_gd_id')) {
+  db.exec('ALTER TABLE users ADD COLUMN team_gd_id INTEGER');
+}
 
 const evaluationColumns = db.prepare('PRAGMA table_info(evaluations)').all();
 if (!evaluationColumns.some((column) => column.name === 'marks_json')) {
@@ -186,6 +189,12 @@ db.exec(`
     panelist_id INTEGER NOT NULL REFERENCES panelists(id) ON DELETE CASCADE,
     stage TEXT NOT NULL,
     PRIMARY KEY (student_id, stage)
+  );
+
+  CREATE TABLE IF NOT EXISTS volunteer_calls (
+    student_id INTEGER PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    updated_at TEXT NOT NULL
   );
 `);
 
@@ -275,6 +284,11 @@ function userFrom(row) {
   if (row.panelist_id) {
     deskToken = db.prepare('SELECT token FROM panelists WHERE id = ?').get(row.panelist_id)?.token || null;
   }
+  let teamGdId = row.team_gd_id || null;
+  let teamName = null;
+  if (teamGdId) {
+    teamName = db.prepare('SELECT name FROM panelists WHERE id = ?').get(teamGdId)?.name || null;
+  }
   return {
     id: row.id,
     name: row.name,
@@ -283,6 +297,8 @@ function userFrom(row) {
     roleLabel: role.label,
     driveId: row.drive_id || null,
     panelistId: row.panelist_id || null,
+    teamGdId,
+    teamName,
     deskToken,
     hasPassword: Boolean(row.password_hash),
     defaultPassword: row.password_hash ? null : DESK_DEFAULT_PASSWORD,
@@ -1728,6 +1744,7 @@ function deskStatsFromStudents(students, stage) {
 }
 
 export function myDesk(user) {
+  if (user?.role === 'VOLUNTEER') return volunteerDesk(user);
   if (!user?.panelistId) {
     throw httpError(403, 'No interview desk is linked to this account');
   }
@@ -1759,6 +1776,127 @@ export function myDesk(user) {
     moderator: desk.moderator,
     students: desk.students,
   };
+}
+
+function volunteerTeamMembers(teamGdId) {
+  const group = db.prepare('SELECT * FROM gd_groups WHERE panelist_id = ?').get(teamGdId);
+  if (!group) return [];
+  return db.prepare('SELECT student_id FROM gd_members WHERE group_id = ? ORDER BY student_id')
+    .all(group.id)
+    .map((row) => row.student_id);
+}
+
+export function volunteerDesk(user) {
+  if (user?.role !== 'VOLUNTEER') throw httpError(403, 'Volunteer desk only');
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+  if (!row?.team_gd_id) {
+    throw httpError(403, 'This volunteer is not linked to a GD team yet. Ask Admin to assign a team.');
+  }
+  const gd = db.prepare(`SELECT * FROM panelists WHERE id = ? AND round = 'GD'`).get(row.team_gd_id);
+  if (!gd) throw httpError(404, 'GD team not found');
+  const drive = getDrive(gd.drive_id);
+  if (!drive || !drive.active) throw httpError(404, 'Drive not found');
+  const l1 = db.prepare(`
+    SELECT name FROM panelists
+    WHERE drive_id = ? AND round = 'L1' AND team_gd_id = ?
+    ORDER BY id
+  `).all(gd.drive_id, gd.id).map((item) => item.name);
+  const memberIds = volunteerTeamMembers(gd.id);
+  const calls = new Map(
+    db.prepare(`
+      SELECT student_id, status FROM volunteer_calls
+      WHERE student_id IN (${memberIds.length ? memberIds.map(() => '?').join(',') : 'NULL'})
+    `).all(...memberIds).map((item) => [item.student_id, item.status]),
+  );
+  const students = listStudents(gd.drive_id)
+    .filter((student) => memberIds.includes(student.id))
+    .sort((a, b) => a.id - b.id)
+    .map((student, index) => {
+      const gdResult = (student.evaluations || []).find((item) => item.stage === 'GD') || null;
+      const l1Result = (student.evaluations || []).find((item) => item.stage === 'L1') || null;
+      const later = (student.evaluations || []).filter((item) => !['GD', 'L1'].includes(item.stage));
+      return {
+        ...student,
+        serial: index + 1,
+        call: calls.get(student.id) || null,
+        gdResult,
+        l1Result,
+        laterResults: later,
+        resultSummary: [
+          gdResult ? `GD: ${gdResult.decision}` : 'GD: waiting',
+          l1Result ? `L1: ${l1Result.decision}` : (gdResult?.decision === 'CLEARED' ? 'L1: waiting' : 'L1: —'),
+          ...later.map((item) => `${item.stage}: ${item.decision}`),
+        ].join(' · '),
+      };
+    });
+  const stats = {
+    assigned: students.length,
+    waiting: students.filter((item) => !item.call).length,
+    inProgress: students.filter((item) => item.call === 'IN').length,
+    absent: students.filter((item) => item.call === 'ABSENT').length,
+    informed: students.filter((item) => item.call === 'DONE').length,
+    gdCleared: students.filter((item) => item.gdResult?.decision === 'CLEARED').length,
+    l1Cleared: students.filter((item) => item.l1Result?.decision === 'CLEARED').length,
+  };
+  return {
+    kind: 'volunteer',
+    round: 'VOLUNTEER',
+    stats,
+    drive: {
+      id: drive.id,
+      collegeName: drive.collegeName,
+      visitDate: drive.visitDate,
+      venue: drive.venue,
+      process: drive.process,
+    },
+    team: {
+      gdId: gd.id,
+      name: gd.name,
+      l1Interviewers: l1,
+    },
+    moderator: { name: user.name, round: 'VOLUNTEER', team: gd.name },
+    students,
+  };
+}
+
+export function volunteerSetCall(user, studentId, status) {
+  if (user?.role !== 'VOLUNTEER') throw httpError(403, 'Volunteer desk only');
+  const desk = volunteerDesk(user);
+  const student = desk.students.find((item) => item.id === Number(studentId));
+  if (!student) throw httpError(403, 'This student is not on your GD team');
+  const next = status || null;
+  if (next && next !== 'IN' && next !== 'ABSENT' && next !== 'DONE') {
+    throw httpError(400, 'Unknown call status');
+  }
+  if (next) {
+    db.prepare(`
+      INSERT INTO volunteer_calls (student_id, status, updated_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT(student_id) DO UPDATE SET
+        status = excluded.status,
+        updated_at = excluded.updated_at
+    `).run(student.id, next, new Date().toISOString());
+  } else {
+    db.prepare('DELETE FROM volunteer_calls WHERE student_id = ?').run(student.id);
+  }
+  return volunteerDesk(user);
+}
+
+export function listGdTeams(driveId) {
+  if (!getDrive(driveId)) throw httpError(404, 'Drive not found');
+  return db.prepare(`
+    SELECT p.id, p.name,
+      (SELECT COUNT(*) FROM gd_members m JOIN gd_groups g ON g.id = m.group_id WHERE g.panelist_id = p.id) AS students,
+      (SELECT GROUP_CONCAT(l.name, ', ') FROM panelists l WHERE l.team_gd_id = p.id AND l.round = 'L1') AS l1Names
+    FROM panelists p
+    WHERE p.drive_id = ? AND p.round = 'GD'
+    ORDER BY p.id
+  `).all(driveId).map((row) => ({
+    id: row.id,
+    name: row.name,
+    students: row.students,
+    l1Names: row.l1Names || '',
+  }));
 }
 
 function stagesBefore(process, round) {
@@ -2157,10 +2295,24 @@ export function createUser(input = {}) {
     passwordPlain = DESK_DEFAULT_PASSWORD;
   }
 
+  let teamGdId = null;
+  if (role.id === 'VOLUNTEER') {
+    teamGdId = input.teamGdId == null || input.teamGdId === '' ? null : Number(input.teamGdId);
+    if (!teamGdId) throw httpError(400, 'Pick the GD team this volunteer supports');
+    const team = db.prepare(`SELECT id FROM panelists WHERE id = ? AND drive_id = ? AND round = 'GD'`).get(teamGdId, driveId);
+    if (!team) throw httpError(400, 'That GD team is not on this drive');
+    const takenTeam = db.prepare(`
+      SELECT id, name FROM users
+      WHERE role = 'VOLUNTEER' AND team_gd_id = ? AND active = 1
+      LIMIT 1
+    `).get(teamGdId);
+    if (takenTeam) throw httpError(400, `${takenTeam.name} is already the volunteer for that GD team`);
+  }
+
   const info = db.prepare(`
-    INSERT INTO users (name, login, password_hash, password_plain, role, drive_id, panelist_id, active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?)
-  `).run(name, login, passwordHash, passwordPlain, role.id, driveId, new Date().toISOString());
+    INSERT INTO users (name, login, password_hash, password_plain, role, drive_id, panelist_id, team_gd_id, active, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 1, ?)
+  `).run(name, login, passwordHash, passwordPlain, role.id, driveId, teamGdId, new Date().toISOString());
   const created = getUser(Number(info.lastInsertRowid));
   if (passwordPlain) {
     created.sharedPassword = passwordPlain;
@@ -2198,12 +2350,27 @@ export function updateUser(id, input = {}) {
     passwordHash = hashPassword(password);
     passwordPlain = role.id === 'ADMIN' ? null : password;
   }
+  let teamGdId = row.team_gd_id;
+  if (role.id === 'VOLUNTEER' && input.teamGdId != null) {
+    teamGdId = input.teamGdId === '' ? null : Number(input.teamGdId);
+    if (!teamGdId) throw httpError(400, 'Pick the GD team this volunteer supports');
+    const team = db.prepare(`SELECT id FROM panelists WHERE id = ? AND drive_id = ? AND round = 'GD'`).get(teamGdId, driveId);
+    if (!team) throw httpError(400, 'That GD team is not on this drive');
+    const takenTeam = db.prepare(`
+      SELECT id, name FROM users
+      WHERE role = 'VOLUNTEER' AND team_gd_id = ? AND active = 1 AND id != ?
+      LIMIT 1
+    `).get(teamGdId, id);
+    if (takenTeam) throw httpError(400, `${takenTeam.name} is already the volunteer for that GD team`);
+  } else if (role.id !== 'VOLUNTEER') {
+    teamGdId = null;
+  }
   const active = input.active == null ? row.active : (input.active ? 1 : 0);
   db.prepare(`
     UPDATE users
-    SET name = ?, login = ?, password_hash = ?, password_plain = ?, role = ?, drive_id = ?, active = ?
+    SET name = ?, login = ?, password_hash = ?, password_plain = ?, role = ?, drive_id = ?, team_gd_id = ?, active = ?
     WHERE id = ?
-  `).run(name, login, passwordHash, passwordPlain, role.id, driveId, active, id);
+  `).run(name, login, passwordHash, passwordPlain, role.id, driveId, teamGdId, active, id);
   return getUser(id);
 }
 

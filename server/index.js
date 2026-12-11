@@ -97,6 +97,18 @@ app.get('/api/me/desk', wrap((req, res) => {
   res.json(store.myDesk(user));
 }));
 
+app.post('/api/me/desk/students/:studentId/call', wrap((req, res) => {
+  const user = currentUser(req);
+  if (!user) return res.status(401).json({ error: 'Sign in required' });
+  if (user.role !== 'VOLUNTEER') return res.status(403).json({ error: 'Only volunteers use this call desk' });
+  res.json(store.volunteerSetCall(user, Number(req.params.studentId), req.body?.status || ''));
+}));
+
+app.get('/api/drives/:id/gd-teams', wrap((req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ teams: store.listGdTeams(Number(req.params.id)) });
+}));
+
 app.get('/api/roles', wrap((req, res) => {
   if (!requireAdmin(req, res)) return;
   res.json({ roles: store.listRoles() });

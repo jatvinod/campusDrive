@@ -11,7 +11,7 @@ const ROLE_SECTION_COPY = {
   L2_INTERVIEWER: 'Technical round 2',
   MANAGERIAL_INTERVIEWER: 'Managerial discussions',
   HR: 'Closing conversations',
-  VOLUNTEER: 'Floor support',
+  VOLUNTEER: 'One GD/L1 team — call students and tell them results',
 };
 
 const emptyForm = {
@@ -20,6 +20,7 @@ const emptyForm = {
   password: '',
   role: 'VOLUNTEER',
   driveId: '',
+  teamGdId: '',
 };
 
 export default function Users({ mode = 'users' } = {}) {
@@ -29,23 +30,50 @@ export default function Users({ mode = 'users' } = {}) {
   const [roles, setRoles] = useState([]);
   const [users, setUsers] = useState([]);
   const [drives, setDrives] = useState([]);
+  const [gdTeams, setGdTeams] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [password, setPassword] = useState({ current: '', next: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('ALL');
 
+  function loadTeams(driveId) {
+    if (!driveId) {
+      setGdTeams([]);
+      return Promise.resolve([]);
+    }
+    return api(`/api/drives/${driveId}/gd-teams`)
+      .then((data) => {
+        const teams = data.teams || [];
+        setGdTeams(teams);
+        return teams;
+      });
+  }
+
   function load() {
     return Promise.all([
       api('/api/roles'),
       api('/api/users'),
       api('/api/drives'),
-    ]).then(([roleData, userData, driveData]) => {
+    ]).then(async ([roleData, userData, driveData]) => {
       setRoles(roleData.roles || []);
       setUsers(userData.users || []);
       setDrives(driveData.drives || []);
+      const volunteerDriveId = (userData.users || []).find((item) => item.role === 'VOLUNTEER' && item.driveId)?.driveId
+        || driveData.drives?.[0]?.id
+        || null;
+      if (volunteerDriveId) await loadTeams(volunteerDriveId);
     }).catch((err) => setError(err.message));
   }
+
+  useEffect(() => {
+    if (form.role !== 'VOLUNTEER' || !form.driveId) return undefined;
+    let live = true;
+    loadTeams(form.driveId).catch((err) => {
+      if (live) setError(err.message);
+    });
+    return () => { live = false; };
+  }, [form.role, form.driveId]);
 
   useEffect(() => {
     if (me?.role === 'ADMIN') load();
@@ -69,6 +97,7 @@ export default function Users({ mode = 'users' } = {}) {
         body: {
           ...form,
           driveId: form.role === 'ADMIN' ? null : Number(form.driveId || 0) || null,
+          teamGdId: form.role === 'VOLUNTEER' ? Number(form.teamGdId || 0) || null : null,
         },
       });
       const person = created.user || created;
@@ -135,6 +164,19 @@ export default function Users({ mode = 'users' } = {}) {
       const login = data.login || user.login || '';
       const shared = data.temporaryPassword || password;
       window.alert(`${user.name}\nLogin: ${login}\nPassword: ${shared}`);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function assignTeam(user, teamGdId) {
+    setError('');
+    try {
+      await api(`/api/users/${user.id}`, {
+        method: 'PATCH',
+        body: { teamGdId: Number(teamGdId) },
+      });
       await load();
     } catch (err) {
       setError(err.message);
@@ -257,10 +299,31 @@ export default function Users({ mode = 'users' } = {}) {
               {needsDrive && (
                 <label>
                   <span>Drive</span>
-                  <select name="driveId" value={form.driveId} onChange={update} required>
+                  <select
+                    name="driveId"
+                    value={form.driveId}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setForm((current) => ({ ...current, driveId: value, teamGdId: '' }));
+                    }}
+                    required
+                  >
                     <option value="">Pick a drive</option>
                     {drives.map((drive) => (
                       <option key={drive.id} value={drive.id}>{drive.collegeName}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {form.role === 'VOLUNTEER' && (
+                <label>
+                  <span>GD team</span>
+                  <select name="teamGdId" value={form.teamGdId} onChange={update} required>
+                    <option value="">Pick GD / L1 team</option>
+                    {gdTeams.map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name}{team.l1Names ? ` + ${team.l1Names}` : ''} ({team.students})
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -332,7 +395,7 @@ export default function Users({ mode = 'users' } = {}) {
                           <th>Name</th>
                           <th>Login</th>
                           <th>Password</th>
-                          <th>Drive</th>
+                          <th>Drive / Team</th>
                           <th>Status</th>
                           <th />
                         </tr>
@@ -358,7 +421,26 @@ export default function Users({ mode = 'users' } = {}) {
                                   <code className="cand-reg">{user.sharedPassword || user.initialPassword || 'campus123'}</code>
                                 )}
                               </td>
-                              <td>{user.role === 'ADMIN' ? 'All drives' : (drive?.collegeName || '—')}</td>
+                              <td>
+                                {user.role === 'ADMIN' ? 'All drives' : (drive?.collegeName || '—')}
+                                {user.role === 'VOLUNTEER' && (
+                                  <div style={{ marginTop: 6 }}>
+                                    <select
+                                      aria-label={`GD team for ${user.name}`}
+                                      value={user.teamGdId || ''}
+                                      onChange={(event) => assignTeam(user, event.target.value)}
+                                    >
+                                      <option value="">Assign GD team</option>
+                                      {gdTeams.map((team) => (
+                                        <option key={team.id} value={team.id}>
+                                          {team.name}{team.l1Names ? ` + ${team.l1Names}` : ''}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    {!user.teamGdId && <div className="muted">No team yet</div>}
+                                  </div>
+                                )}
+                              </td>
                               <td>
                                 <span className={`pill ${user.active ? 'good' : 'hold'}`}>
                                   {user.active ? 'Active' : 'Off'}
