@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Installs a release that GitHub Actions uploaded to /home/deploy/incoming/<release>.
+# Installed as /usr/local/sbin/campus-drive-deploy (root-owned); deploy may run only this via sudo.
+#
+#   campus-drive-deploy <release>     install an uploaded release
+#   campus-drive-deploy --rollback    restore the previous live version
+set -euo pipefail
+
+APP_DIR=/var/www/campus.sanviitechmet.com
+APP="$APP_DIR/app"
+INCOMING_ROOT=/home/deploy/incoming
+RELEASES=/opt/campus-drive/releases
+SERVICE=campus-drive
+HEALTH_URL=http://127.0.0.1:4090/api/login-hint
+KEEP=5
+NODE_BIN=/usr/local/bin/npm
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+
+wait_until_healthy() {
+  local code
+  for _ in $(seq 1 60); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$HEALTH_URL" || true)
+    if [[ "$code" == 200 ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+restore_app() {
+  local from="$1"
+  local kept="$APP_DIR/data.replaced-$(date +%Y%m%d-%H%M%S)"
+  systemctl stop "$SERVICE" || true
+  if [[ -d "$APP/data" ]]; then
+    mv "$APP/data" "$kept"
+  fi
+  rm -rf "$APP"
+  mkdir -p "$APP"
+  tar -xzf "$from/previous-app.tar.gz" -C "$APP"
+  if [[ -f "$from/data-before.tar.gz" ]]; then
+    tar -xzf "$from/data-before.tar.gz" -C "$APP"
+  fi
+  chown -R www-data:www-data "$APP"
+  systemctl start "$SERVICE"
+  log "Previous data kept at $kept (if it existed)"
+}
+
+mkdir -p "$RELEASES"
+exec > >(tee -a "$RELEASES/deploy.log") 2>&1
+
+if [[ "${1:-}" == "--rollback" ]]; then
+  latest=$(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d ! -name '*-FAILED' ! -name '*-ROLLED-BACK' | sort | tail -n 1)
+  [[ -n "$latest" ]] || { log "No release to roll back."; exit 1; }
+  log "Rolling back $(basename "$latest")"
+  restore_app "$latest"
+  wait_until_healthy || { log "Previous version did not start. Check: journalctl -u $SERVICE"; exit 1; }
+  mv "$latest" "$latest-ROLLED-BACK"
+  log "Rolled back."
+  exit 0
+fi
+
+RELEASE="${1:-}"
+[[ "$RELEASE" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Usage: campus-drive-deploy <release> | --rollback"; exit 2; }
+INCOMING="$INCOMING_ROOT/$RELEASE"
+[[ -f "$INCOMING/app.tar.gz" && ! -L "$INCOMING/app.tar.gz" ]] || { log "Missing $INCOMING/app.tar.gz"; exit 2; }
+
+TARGET="$RELEASES/$(date +%Y%m%d-%H%M%S)-$RELEASE"
+mkdir -p "$TARGET/stage"
+log "Deploying $RELEASE ($(cat "$INCOMING/REVISION" 2>/dev/null || echo 'unknown revision'))"
+
+tar -xzf "$INCOMING/app.tar.gz" -C "$TARGET/stage" --no-same-owner
+[[ -f "$TARGET/stage/package.json" ]] || { log "Release bundle has no package.json."; exit 1; }
+[[ -f "$TARGET/stage/client/dist/index.html" ]] || { log "Release bundle has no client/dist/index.html."; exit 1; }
+
+log "Installing production dependencies"
+(
+  cd "$TARGET/stage"
+  "$NODE_BIN" ci --omit=dev
+)
+
+log "Stopping $SERVICE and backing up data"
+systemctl stop "$SERVICE" || true
+if [[ -d "$APP" ]]; then
+  tar -czf "$TARGET/previous-app.tar.gz" -C "$APP" .
+fi
+if [[ -d "$APP/data" ]]; then
+  tar -czf "$TARGET/data-before.tar.gz" -C "$APP" data
+fi
+
+STAGE_DATA="$TARGET/stage/data"
+mkdir -p "$STAGE_DATA"
+if [[ -f "$TARGET/data-before.tar.gz" ]]; then
+  rm -rf "$STAGE_DATA"
+  tar -xzf "$TARGET/data-before.tar.gz" -C "$TARGET/stage"
+fi
+
+rm -rf "$APP"
+mkdir -p "$APP_DIR"
+mv "$TARGET/stage" "$APP"
+chown -R www-data:www-data "$APP"
+systemctl start "$SERVICE"
+
+log "Waiting for the API to answer"
+if ! wait_until_healthy; then
+  log "The new version did not start. Recent log:"
+  journalctl -u "$SERVICE" -n 80 --no-pager || true
+  log "Restoring the previous version"
+  if [[ -f "$TARGET/previous-app.tar.gz" ]]; then
+    restore_app "$TARGET"
+    wait_until_healthy && log "Previous version is running again." || log "Previous version did not start. Check: journalctl -u $SERVICE"
+  fi
+  mv "$TARGET" "$TARGET-FAILED"
+  exit 1
+fi
+
+rm -rf "$INCOMING"
+find "$RELEASES" -mindepth 1 -maxdepth 1 -type d | sort -r | tail -n +"$((KEEP + 1))" | while read -r old; do rm -rf "$old"; done
+log "Deployed $RELEASE"

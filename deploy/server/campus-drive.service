@@ -1,0 +1,20 @@
+[Unit]
+Description=Campus Drive interview portal
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/campus.sanviitechmet.com/app
+Environment=NODE_ENV=production
+Environment=PORT=4090
+ExecStart=/usr/local/bin/node server/index.js
+Restart=on-failure
+RestartSec=3
+User=www-data
+Group=www-data
+
+# SQLite needs a writable data directory next to the app cwd.
+ReadWritePaths=/var/www/campus.sanviitechmet.com/app
+
+[Install]
+WantedBy=multi-user.target

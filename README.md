@@ -16,3 +16,7 @@ Students register from the link on the Onboarding tab. Phones on the same networ
 ```bash
 npm test
 ```
+
+## Production
+
+Pushes to `main` deploy to **https://campus.sanviitechmet.com** on the Sanvii Hostinger VPS. See [docs/deployment.md](docs/deployment.md).
