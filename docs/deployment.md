@@ -75,11 +75,11 @@ On the server as root:
 campus-drive-deploy --rollback
 ```
 
-## Drive-day backups (every 10 minutes)
+## Drive-day backups (every 20 minutes)
 
 Production runs an automatic safety net:
 
-1. **SQLite + CSV snapshots** under `/var/www/campus.sanviitechmet.com/app/data/backups/` (last ~36 copies ≈ 6 hours)
+1. **SQLite + CSV snapshots** under `/var/www/campus.sanviitechmet.com/app/data/backups/` (last ~36 copies ≈ 12 hours)
 2. **Slack digest** (optional) with selected candidates and round counts
 
 Configure Slack in the app: **Settings → Drive-day backups** (paste an Incoming Webhook URL), then **Run backup now** to verify.
@@ -88,7 +88,7 @@ Optional server env (`/etc/campus-drive.env`):
 
 ```bash
 SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
-BACKUP_INTERVAL_MINUTES=10
+BACKUP_INTERVAL_MINUTES=20
 BACKUP_KEEP=36
 ```
 

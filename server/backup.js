@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROUND_LABEL } from './progress.js';
 
-const DEFAULT_INTERVAL_MINUTES = 10;
-const DEFAULT_KEEP = 36; // ~6 hours at 10-minute cadence
+const DEFAULT_INTERVAL_MINUTES = 20;
+const DEFAULT_KEEP = 36; // ~12 hours at 20-minute cadence
 
 function backupDir() {
   return path.resolve(process.env.BACKUP_DIR || path.join('data', 'backups'));

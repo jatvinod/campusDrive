@@ -2476,7 +2476,7 @@ export function getSlackWebhookUrl() {
 export function getBackupSettings() {
   const webhook = getSlackWebhookUrl();
   return {
-    intervalMinutes: Number(process.env.BACKUP_INTERVAL_MINUTES || 10) || 10,
+    intervalMinutes: Number(process.env.BACKUP_INTERVAL_MINUTES || 20) || 20,
     backupDir: process.env.BACKUP_DIR || path.join('data', 'backups'),
     hasWebhook: Boolean(webhook),
     webhookHint: webhook ? `…${webhook.slice(-12)}` : '',

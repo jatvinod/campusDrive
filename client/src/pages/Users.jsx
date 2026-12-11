@@ -33,7 +33,7 @@ export default function Users({ mode = 'users' } = {}) {
   const [gdTeams, setGdTeams] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [password, setPassword] = useState({ current: '', next: '' });
-  const [backup, setBackup] = useState({ hasWebhook: false, webhookHint: '', intervalMinutes: 10, slackWebhookUrl: '' });
+  const [backup, setBackup] = useState({ hasWebhook: false, webhookHint: '', intervalMinutes: 20, slackWebhookUrl: '' });
   const [backupNote, setBackupNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -159,8 +159,8 @@ export default function Users({ mode = 'users' } = {}) {
         intervalMinutes: data.intervalMinutes || 10,
       }));
       setBackupNote(data.hasWebhook
-        ? 'Slack webhook saved. Digests will post every 10 minutes with each backup.'
-        : 'Webhook cleared. File backups still run every 10 minutes on the server.');
+        ? 'Slack webhook saved. Digests will post every 20 minutes with each backup.'
+        : 'Webhook cleared. File backups still run every 20 minutes on the server.');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -295,8 +295,8 @@ export default function Users({ mode = 'users' } = {}) {
                 <h2>Drive-day backups</h2>
               </div>
               <p className="muted">
-                Every {backup.intervalMinutes || 10} minutes the server saves a SQLite + CSV snapshot under
-                {' '}<code>data/backups</code> (kept for about 6 hours). With a Slack webhook it also posts selected
+                Every {backup.intervalMinutes || 20} minutes the server saves a SQLite + CSV snapshot under
+                {' '}<code>data/backups</code> (kept for about 12 hours). With a Slack webhook it also posts selected
                 candidates and round counts.
               </p>
               <form className="form-grid" onSubmit={saveBackup}>

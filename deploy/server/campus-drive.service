@@ -8,7 +8,7 @@ WorkingDirectory=/var/www/campus.sanviitechmet.com/app
 Environment=NODE_ENV=production
 Environment=PORT=4090
 Environment=BACKUP_ENABLED=1
-Environment=BACKUP_INTERVAL_MINUTES=10
+Environment=BACKUP_INTERVAL_MINUTES=20
 Environment=BACKUP_KEEP=36
 EnvironmentFile=-/etc/campus-drive.env
 ExecStart=/usr/local/bin/node server/index.js
