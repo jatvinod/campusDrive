@@ -64,13 +64,18 @@ export default function Users({ mode = 'users' } = {}) {
     setBusy(true);
     setError('');
     try {
-      await api('/api/users', {
+      const created = await api('/api/users', {
         method: 'POST',
         body: {
           ...form,
           driveId: form.role === 'ADMIN' ? null : Number(form.driveId || 0) || null,
         },
       });
+      const person = created.user || created;
+      if (person?.role !== 'ADMIN' && (person?.login || form.login)) {
+        const shared = person.sharedPassword || form.password || 'campus123';
+        window.alert(`${person.name || form.name}\nLogin: ${person.login || form.login}\nPassword: ${shared}`);
+      }
       setForm(emptyForm);
       await load();
     } catch (err) {
@@ -110,17 +115,41 @@ export default function Users({ mode = 'users' } = {}) {
   }
 
   async function resetPassword(user) {
-    if (!window.confirm(`Reset password for ${user.name} to campus123?`)) return;
+    const suggested = user.sharedPassword || user.initialPassword || 'campus123';
+    const next = window.prompt(
+      `Set a friendly password for ${user.name}.\n\nThis stays visible here so you can email it and reuse it later.`,
+      suggested,
+    );
+    if (next == null) return;
+    const password = String(next).trim();
+    if (password.length < 6) {
+      setError('Use at least 6 characters for the password');
+      return;
+    }
     setError('');
     try {
       const data = await api(`/api/users/${user.id}/reset-password`, {
         method: 'POST',
-        body: { password: 'campus123' },
+        body: { password },
       });
-      window.alert(`${user.name}\nLogin: ${data.login || user.login}\nPassword: ${data.temporaryPassword || 'campus123'}`);
+      const login = data.login || user.login || '';
+      const shared = data.temporaryPassword || password;
+      window.alert(`${user.name}\nLogin: ${login}\nPassword: ${shared}`);
       await load();
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function copyCreds(user) {
+    const login = user.login || '';
+    const shared = user.sharedPassword || user.initialPassword || 'campus123';
+    const text = `${user.name}\nLogin: ${login}\nPassword: ${shared}\nPortal: ${window.location.origin}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      window.alert(`Copied for ${user.name}`);
+    } catch {
+      window.prompt('Copy these credentials:', text);
     }
   }
 
@@ -145,9 +174,7 @@ export default function Users({ mode = 'users' } = {}) {
           <p className="dash-kicker">Campus recruitment portal</p>
           <h1>{isSettings ? 'Settings' : 'User management'}</h1>
           <p className="dash-sub">
-            {isSettings
-              ? 'Manage admin password, add people, and reset desk logins.'
-              : 'GD and interview desks get a login automatically. Default password is campus123.'}
+            Set a friendly password per person, copy it for email, and it stays visible here for later.
           </p>
         </div>
         <div className="dash-top-right">
@@ -243,20 +270,21 @@ export default function Users({ mode = 'users' } = {}) {
                 <input name="login" value={form.login} onChange={update} placeholder="optional for desk-linked roles" />
               </label>
               <label>
-                <span>Password{needsPassword ? '' : ' (optional)'}</span>
+                <span>Password{needsPassword ? '' : ' (optional — default campus123)'}</span>
                 <input
-                  type="password"
+                  type="text"
                   name="password"
                   value={form.password}
                   onChange={update}
                   required={needsPassword}
+                  minLength={needsPassword ? 6 : undefined}
+                  placeholder={needsPassword ? 'Friendly password' : 'e.g. Sohail@AITR'}
                   autoComplete="new-password"
                 />
               </label>
             </div>
             <p className="muted">
-              GD / L1 / L2 / Managerial / HR desks created in Setup are linked here automatically.
-              Volunteers and extra HR or Admin people can be added with a login.
+              Use a password you can email and remember. It stays listed below so you can check it again later.
             </p>
             <div className="row">
               <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Add user'}</button>
@@ -319,9 +347,9 @@ export default function Users({ mode = 'users' } = {}) {
                               <td><code className="cand-reg">{user.login || '—'}</code></td>
                               <td>
                                 {user.role === 'ADMIN' ? (
-                                  <span className="muted">Team password</span>
+                                  <span className="muted">Admin password</span>
                                 ) : (
-                                  <code className="cand-reg">{user.initialPassword || 'campus123'}</code>
+                                  <code className="cand-reg">{user.sharedPassword || user.initialPassword || 'campus123'}</code>
                                 )}
                               </td>
                               <td>{user.role === 'ADMIN' ? 'All drives' : (drive?.collegeName || '—')}</td>
@@ -332,13 +360,22 @@ export default function Users({ mode = 'users' } = {}) {
                               </td>
                               <td className="user-row-actions">
                                 {user.role !== 'ADMIN' && (
-                                  <button
-                                    type="button"
-                                    className="button quiet-link"
-                                    onClick={() => resetPassword(user)}
-                                  >
-                                    Reset
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="button quiet-link"
+                                      onClick={() => copyCreds(user)}
+                                    >
+                                      Copy
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="button quiet-link"
+                                      onClick={() => resetPassword(user)}
+                                    >
+                                      Set password
+                                    </button>
+                                  </>
                                 )}
                                 <button
                                   type="button"

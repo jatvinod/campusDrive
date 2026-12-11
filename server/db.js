@@ -156,6 +156,11 @@ if (!sessionColumns.some((column) => column.name === 'user_id')) {
   db.exec('ALTER TABLE sessions ADD COLUMN user_id INTEGER');
 }
 
+const userColumns = db.prepare('PRAGMA table_info(users)').all();
+if (!userColumns.some((column) => column.name === 'password_plain')) {
+  db.exec('ALTER TABLE users ADD COLUMN password_plain TEXT');
+}
+
 const evaluationColumns = db.prepare('PRAGMA table_info(evaluations)').all();
 if (!evaluationColumns.some((column) => column.name === 'marks_json')) {
   db.exec('ALTER TABLE evaluations ADD COLUMN marks_json TEXT');
@@ -228,6 +233,15 @@ function putSetting(key, value) {
 
 const DESK_DEFAULT_PASSWORD = 'campus123';
 
+// Desk accounts keep a shareable password so admin can email it and reuse it later.
+db.prepare(`
+  UPDATE users
+  SET password_plain = ?
+  WHERE role != 'ADMIN'
+    AND password_hash IS NOT NULL
+    AND (password_plain IS NULL OR trim(password_plain) = '')
+`).run(DESK_DEFAULT_PASSWORD);
+
 function loginSlug(name, fallback = 'user') {
   const base = String(name || '')
     .toLowerCase()
@@ -295,6 +309,7 @@ function ensureDeskCredentials(userId) {
   if (!needsDeskLogin && role?.id !== 'ADMIN') return getUser(userId);
   let login = row.login;
   let passwordHash = row.password_hash;
+  let passwordPlain = row.password_plain;
   let changed = false;
   if (!login) {
     login = uniqueLogin(row.name, row.id);
@@ -302,10 +317,15 @@ function ensureDeskCredentials(userId) {
   }
   if (!passwordHash) {
     passwordHash = hashPassword(DESK_DEFAULT_PASSWORD);
+    passwordPlain = DESK_DEFAULT_PASSWORD;
+    changed = true;
+  } else if (!passwordPlain && row.role !== 'ADMIN') {
+    passwordPlain = DESK_DEFAULT_PASSWORD;
     changed = true;
   }
   if (changed) {
-    db.prepare('UPDATE users SET login = ?, password_hash = ? WHERE id = ?').run(login, passwordHash, row.id);
+    db.prepare('UPDATE users SET login = ?, password_hash = ?, password_plain = ? WHERE id = ?')
+      .run(login, passwordHash, passwordPlain || null, row.id);
   }
   return getUser(userId);
 }
@@ -346,12 +366,13 @@ function syncUserForPanelist(panelist) {
   }
   const login = uniqueLogin(panelist.name);
   const info = db.prepare(`
-    INSERT INTO users (name, login, password_hash, role, drive_id, panelist_id, active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+    INSERT INTO users (name, login, password_hash, password_plain, role, drive_id, panelist_id, active, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
   `).run(
     panelist.name,
     login,
     hashPassword(DESK_DEFAULT_PASSWORD),
+    DESK_DEFAULT_PASSWORD,
     roleId,
     panelist.drive_id,
     panelist.id,
@@ -2084,7 +2105,8 @@ export function listUsers(driveId = null) {
   return rows.map((row) => {
     const user = userFrom(row);
     if (user.role !== 'ADMIN') {
-      user.initialPassword = DESK_DEFAULT_PASSWORD;
+      user.sharedPassword = row.password_plain || DESK_DEFAULT_PASSWORD;
+      user.initialPassword = user.sharedPassword;
     }
     return user;
   });
@@ -2093,11 +2115,13 @@ export function listUsers(driveId = null) {
 export function resetUserPassword(id, next = DESK_DEFAULT_PASSWORD) {
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   if (!row) throw httpError(404, 'User not found');
-  const value = String(next || DESK_DEFAULT_PASSWORD);
+  const value = String(next || DESK_DEFAULT_PASSWORD).trim();
   if (value.length < 6) throw httpError(400, 'Use at least 6 characters');
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(value), id);
+  if (value.length > 100) throw httpError(400, 'That password is too long');
+  db.prepare('UPDATE users SET password_hash = ?, password_plain = ? WHERE id = ?')
+    .run(hashPassword(value), value, id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
-  return { ...getUser(id), temporaryPassword: value };
+  return { ...getUser(id), temporaryPassword: value, sharedPassword: value };
 }
 
 export function getUser(id) {
@@ -2119,19 +2143,30 @@ export function createUser(input = {}) {
   else if (!getDrive(driveId)) throw httpError(404, 'Drive not found');
 
   let passwordHash = null;
-  const password = String(input.password || '');
+  let passwordPlain = null;
+  const password = String(input.password || '').trim();
   if (password) {
     if (password.length < 6) throw httpError(400, 'Use at least 6 characters for the password');
+    if (password.length > 100) throw httpError(400, 'That password is too long');
     passwordHash = hashPassword(password);
+    passwordPlain = role.id === 'ADMIN' ? null : password;
   } else if (role.id === 'ADMIN' || role.id === 'VOLUNTEER' || role.id === 'HR') {
     throw httpError(400, 'Set a password for this role');
+  } else {
+    passwordHash = hashPassword(DESK_DEFAULT_PASSWORD);
+    passwordPlain = DESK_DEFAULT_PASSWORD;
   }
 
   const info = db.prepare(`
-    INSERT INTO users (name, login, password_hash, role, drive_id, panelist_id, active, created_at)
-    VALUES (?, ?, ?, ?, ?, NULL, 1, ?)
-  `).run(name, login || null, passwordHash, role.id, driveId, new Date().toISOString());
-  return getUser(Number(info.lastInsertRowid));
+    INSERT INTO users (name, login, password_hash, password_plain, role, drive_id, panelist_id, active, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?)
+  `).run(name, login || null, passwordHash, passwordPlain, role.id, driveId, new Date().toISOString());
+  const created = getUser(Number(info.lastInsertRowid));
+  if (passwordPlain) {
+    created.sharedPassword = passwordPlain;
+    created.initialPassword = passwordPlain;
+  }
+  return created;
 }
 
 export function updateUser(id, input = {}) {
@@ -2155,17 +2190,20 @@ export function updateUser(id, input = {}) {
     if (!getDrive(driveId)) throw httpError(404, 'Drive not found');
   }
   let passwordHash = row.password_hash;
+  let passwordPlain = row.password_plain;
   if (input.password) {
-    const password = String(input.password);
+    const password = String(input.password).trim();
     if (password.length < 6) throw httpError(400, 'Use at least 6 characters for the password');
+    if (password.length > 100) throw httpError(400, 'That password is too long');
     passwordHash = hashPassword(password);
+    passwordPlain = role.id === 'ADMIN' ? null : password;
   }
   const active = input.active == null ? row.active : (input.active ? 1 : 0);
   db.prepare(`
     UPDATE users
-    SET name = ?, login = ?, password_hash = ?, role = ?, drive_id = ?, active = ?
+    SET name = ?, login = ?, password_hash = ?, password_plain = ?, role = ?, drive_id = ?, active = ?
     WHERE id = ?
-  `).run(name, login, passwordHash, role.id, driveId, active, id);
+  `).run(name, login, passwordHash, passwordPlain, role.id, driveId, active, id);
   return getUser(id);
 }
 
