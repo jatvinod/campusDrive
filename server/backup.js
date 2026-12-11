@@ -20,10 +20,13 @@ function intervalMs() {
   return safe * 60 * 1000;
 }
 
-export function backupEnabled() {
+export function backupEnabled(store = null) {
   if (process.env.BACKUP_ENABLED === '0') return false;
+  if (store && typeof store.isBackupScheduleOn === 'function') {
+    return store.isBackupScheduleOn();
+  }
   if (process.env.BACKUP_ENABLED === '1') return true;
-  return process.env.NODE_ENV === 'production';
+  return false;
 }
 
 function stamp() {
@@ -155,17 +158,14 @@ export async function runSafetyNet(store, { forceSlack = false } = {}) {
 }
 
 export function startBackupScheduler(store) {
-  if (!backupEnabled()) {
-    console.log('[backup] scheduler off (set BACKUP_ENABLED=1 to enable locally)');
-    return;
-  }
   const ms = intervalMs();
   const tick = () => {
+    if (!backupEnabled(store)) return;
     runSafetyNet(store).catch((error) => {
       console.error('[backup] run failed:', error);
     });
   };
-  console.log(`[backup] scheduler every ${Math.round(ms / 60000)} min → ${backupDir()}`);
+  console.log(`[backup] scheduler every ${Math.round(ms / 60000)} min → ${backupDir()} (enable in Settings)`);
   // First run shortly after boot so deploy health is not blocked.
   setTimeout(tick, 15_000);
   setInterval(tick, ms);

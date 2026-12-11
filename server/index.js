@@ -401,9 +401,10 @@ app.get('/api/settings/backup', wrap((req, res) => {
 
 app.put('/api/settings/backup', wrap((req, res) => {
   if (!requireAdmin(req, res)) return;
-  res.json(store.saveBackupSettings({
-    slackWebhookUrl: req.body?.slackWebhookUrl,
-  }));
+  const patch = {};
+  if (req.body?.enabled !== undefined) patch.enabled = Boolean(req.body.enabled);
+  if (req.body?.slackWebhookUrl !== undefined) patch.slackWebhookUrl = req.body.slackWebhookUrl;
+  res.json(store.saveBackupSettings(patch));
 }));
 
 app.post('/api/settings/backup/run', wrap((req, res, next) => {

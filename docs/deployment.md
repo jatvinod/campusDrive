@@ -77,12 +77,14 @@ campus-drive-deploy --rollback
 
 ## Drive-day backups (every 20 minutes)
 
-Production runs an automatic safety net:
+Automatic backups are **off by default**. Turn them on in **Settings → Drive-day backups**.
+
+When enabled:
 
 1. **SQLite + CSV snapshots** under `/var/www/campus.sanviitechmet.com/app/data/backups/` (last ~36 copies ≈ 12 hours)
 2. **Slack digest** (optional) with selected candidates and round counts
 
-Configure Slack in the app: **Settings → Drive-day backups** (paste an Incoming Webhook URL), then **Run backup now** to verify.
+Paste an Incoming Webhook URL there, then **Run backup now** to verify.
 
 Optional server env (`/etc/campus-drive.env`):
 

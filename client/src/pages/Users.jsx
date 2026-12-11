@@ -33,7 +33,13 @@ export default function Users({ mode = 'users' } = {}) {
   const [gdTeams, setGdTeams] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [password, setPassword] = useState({ current: '', next: '' });
-  const [backup, setBackup] = useState({ hasWebhook: false, webhookHint: '', intervalMinutes: 20, slackWebhookUrl: '' });
+  const [backup, setBackup] = useState({
+    enabled: false,
+    hasWebhook: false,
+    webhookHint: '',
+    intervalMinutes: 20,
+    slackWebhookUrl: '',
+  });
   const [backupNote, setBackupNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,6 +72,7 @@ export default function Users({ mode = 'users' } = {}) {
       if (backupData) {
         setBackup((current) => ({
           ...current,
+          enabled: Boolean(backupData.enabled),
           hasWebhook: Boolean(backupData.hasWebhook),
           webhookHint: backupData.webhookHint || '',
           intervalMinutes: backupData.intervalMinutes || 20,
@@ -149,18 +156,26 @@ export default function Users({ mode = 'users' } = {}) {
     try {
       const data = await api('/api/settings/backup', {
         method: 'PUT',
-        body: { slackWebhookUrl: backup.slackWebhookUrl },
+        body: {
+          enabled: backup.enabled,
+          slackWebhookUrl: backup.slackWebhookUrl,
+        },
       });
       setBackup((current) => ({
         ...current,
+        enabled: Boolean(data.enabled),
         slackWebhookUrl: '',
         hasWebhook: Boolean(data.hasWebhook),
         webhookHint: data.webhookHint || '',
         intervalMinutes: data.intervalMinutes || 20,
       }));
-      setBackupNote(data.hasWebhook
-        ? 'Slack webhook saved. Digests will post every 20 minutes with each backup.'
-        : 'Webhook cleared. File backups still run every 20 minutes on the server.');
+      setBackupNote(
+        data.enabled
+          ? (data.hasWebhook
+            ? 'Backups on — file + Slack every 20 minutes.'
+            : 'Backups on — file snapshots every 20 minutes (add Slack webhook to also post).')
+          : 'Automatic backups are stopped. Use “Run backup now” only when you need one.',
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -295,11 +310,18 @@ export default function Users({ mode = 'users' } = {}) {
                 <h2>Drive-day backups</h2>
               </div>
               <p className="muted">
-                Every {backup.intervalMinutes || 20} minutes the server saves a SQLite + CSV snapshot under
-                {' '}<code>data/backups</code> (kept for about 12 hours). With a Slack webhook it also posts selected
-                candidates and round counts.
+                When enabled, every {backup.intervalMinutes || 20} minutes the server saves a SQLite + CSV snapshot under
+                {' '}<code>data/backups</code> and can post selected candidates to Slack.
               </p>
               <form className="form-grid" onSubmit={saveBackup}>
+                <label className="full" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(backup.enabled)}
+                    onChange={(event) => setBackup((current) => ({ ...current, enabled: event.target.checked }))}
+                  />
+                  <span>Run automatic backups every {backup.intervalMinutes || 20} minutes</span>
+                </label>
                 <label className="full">
                   <span>Slack incoming webhook URL</span>
                   <input
@@ -312,7 +334,7 @@ export default function Users({ mode = 'users' } = {}) {
                 </label>
                 <div className="row">
                   <button className="primary" type="submit" disabled={busy}>
-                    {busy ? 'Saving…' : 'Save webhook'}
+                    {busy ? 'Saving…' : 'Save backup settings'}
                   </button>
                   <button className="button" type="button" disabled={busy} onClick={runBackupNow}>
                     Run backup now

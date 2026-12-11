@@ -2473,9 +2473,19 @@ export function getSlackWebhookUrl() {
   return String(setting('slack_webhook_url') || process.env.SLACK_WEBHOOK_URL || '').trim();
 }
 
+export function isBackupScheduleOn() {
+  if (process.env.BACKUP_ENABLED === '0') return false;
+  const flag = setting('backup_enabled');
+  if (flag === '0') return false;
+  if (flag === '1') return true;
+  if (process.env.BACKUP_ENABLED === '1') return true;
+  return false;
+}
+
 export function getBackupSettings() {
   const webhook = getSlackWebhookUrl();
   return {
+    enabled: isBackupScheduleOn(),
     intervalMinutes: Number(process.env.BACKUP_INTERVAL_MINUTES || 20) || 20,
     backupDir: process.env.BACKUP_DIR || path.join('data', 'backups'),
     hasWebhook: Boolean(webhook),
@@ -2484,6 +2494,9 @@ export function getBackupSettings() {
 }
 
 export function saveBackupSettings(input = {}) {
+  if (Object.prototype.hasOwnProperty.call(input, 'enabled')) {
+    putSetting('backup_enabled', input.enabled ? '1' : '0');
+  }
   if (Object.prototype.hasOwnProperty.call(input, 'slackWebhookUrl')) {
     const value = String(input.slackWebhookUrl || '').trim();
     if (value && !/^https:\/\/hooks\.slack\.com\//i.test(value)) {
@@ -2492,6 +2505,11 @@ export function saveBackupSettings(input = {}) {
     putSetting('slack_webhook_url', value);
   }
   return getBackupSettings();
+}
+
+// Stop automatic backups until admin turns them back on in Settings.
+if (setting('backup_enabled') == null) {
+  putSetting('backup_enabled', '0');
 }
 
 export function createDatabaseBackup(destPath) {
