@@ -266,8 +266,14 @@ export default function Users({ mode = 'users' } = {}) {
                 </label>
               )}
               <label>
-                <span>Login</span>
-                <input name="login" value={form.login} onChange={update} placeholder="optional for desk-linked roles" />
+                <span>Login{form.role === 'VOLUNTEER' ? '' : ' (optional)'}</span>
+                <input
+                  name="login"
+                  value={form.login}
+                  onChange={update}
+                  required={form.role === 'VOLUNTEER'}
+                  placeholder={form.role === 'VOLUNTEER' ? 'e.g. hero.1' : 'auto from name if blank'}
+                />
               </label>
               <label>
                 <span>Password{needsPassword ? '' : ' (optional — default campus123)'}</span>

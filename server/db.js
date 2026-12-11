@@ -386,7 +386,7 @@ function backfillUsersFromPanelists() {
   for (const row of rows) syncUserForPanelist(row);
   const deskUsers = db.prepare(`
     SELECT id FROM users
-    WHERE role IN ('GD_MODERATOR', 'L1_INTERVIEWER', 'L2_INTERVIEWER', 'MANAGERIAL_INTERVIEWER', 'HR')
+    WHERE role IN ('GD_MODERATOR', 'L1_INTERVIEWER', 'L2_INTERVIEWER', 'MANAGERIAL_INTERVIEWER', 'HR', 'VOLUNTEER')
   `).all();
   for (const row of deskUsers) ensureDeskCredentials(row.id);
 }
@@ -2131,12 +2131,12 @@ export function getUser(id) {
 export function createUser(input = {}) {
   const role = assertRole(String(input.role || '').toUpperCase());
   const name = cleanText(input.name, 80, 'Name');
-  const login = String(input.login || '').trim().toLowerCase();
+  let login = String(input.login || '').trim().toLowerCase();
   if (login && (login.length < 2 || login.length > 40)) throw httpError(400, 'Login should be 2 to 40 characters');
-  if (login) {
-    const taken = db.prepare('SELECT id FROM users WHERE lower(login) = ?').get(login);
-    if (taken) throw httpError(400, 'That login is already used');
-  }
+  // Volunteers and desk helpers must always have a login they can type on the sign-in screen.
+  if (!login) login = uniqueLogin(name);
+  const taken = db.prepare('SELECT id FROM users WHERE lower(login) = ?').get(login);
+  if (taken) throw httpError(400, 'That login is already used');
   let driveId = input.driveId == null || input.driveId === '' ? null : Number(input.driveId);
   if (role.id === 'ADMIN') driveId = null;
   else if (!driveId) throw httpError(400, 'Pick a drive for this role');
@@ -2160,7 +2160,7 @@ export function createUser(input = {}) {
   const info = db.prepare(`
     INSERT INTO users (name, login, password_hash, password_plain, role, drive_id, panelist_id, active, created_at)
     VALUES (?, ?, ?, ?, ?, ?, NULL, 1, ?)
-  `).run(name, login || null, passwordHash, passwordPlain, role.id, driveId, new Date().toISOString());
+  `).run(name, login, passwordHash, passwordPlain, role.id, driveId, new Date().toISOString());
   const created = getUser(Number(info.lastInsertRowid));
   if (passwordPlain) {
     created.sharedPassword = passwordPlain;

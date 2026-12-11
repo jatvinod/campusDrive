@@ -9,6 +9,7 @@ import Candidates from './pages/Candidates';
 import CandidateDetail from './pages/CandidateDetail';
 import Reports from './pages/Reports';
 import DeskHome from './pages/DeskHome';
+import VolunteerHome from './pages/VolunteerHome';
 import Join from './pages/Join';
 import Status from './pages/Status';
 import Moderator from './pages/Moderator';
@@ -176,6 +177,7 @@ function RequireAdmin({ children }) {
 function HomeRoute() {
   const { user } = useAuth();
   if (isDeskRole(user?.role)) return <DeskHome />;
+  if (user?.role === 'VOLUNTEER') return <VolunteerHome />;
   return <Drives />;
 }
 
