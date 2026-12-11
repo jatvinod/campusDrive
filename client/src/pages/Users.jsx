@@ -68,7 +68,7 @@ export default function Users({ mode = 'users' } = {}) {
           ...current,
           hasWebhook: Boolean(backupData.hasWebhook),
           webhookHint: backupData.webhookHint || '',
-          intervalMinutes: backupData.intervalMinutes || 10,
+          intervalMinutes: backupData.intervalMinutes || 20,
         }));
       }
       const volunteerDriveId = (userData.users || []).find((item) => item.role === 'VOLUNTEER' && item.driveId)?.driveId
@@ -156,7 +156,7 @@ export default function Users({ mode = 'users' } = {}) {
         slackWebhookUrl: '',
         hasWebhook: Boolean(data.hasWebhook),
         webhookHint: data.webhookHint || '',
-        intervalMinutes: data.intervalMinutes || 10,
+        intervalMinutes: data.intervalMinutes || 20,
       }));
       setBackupNote(data.hasWebhook
         ? 'Slack webhook saved. Digests will post every 20 minutes with each backup.'
