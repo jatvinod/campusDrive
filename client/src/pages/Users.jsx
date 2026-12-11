@@ -1,0 +1,311 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import { api } from '../api';
+import { useAuth } from '../App';
+import { ROLE_CATALOG } from '../roles';
+
+const ROLE_SECTION_COPY = {
+  ADMIN: 'Full company access',
+  GD_MODERATOR: 'Group discussion desks',
+  L1_INTERVIEWER: 'Technical round 1',
+  L2_INTERVIEWER: 'Technical round 2',
+  MANAGERIAL_INTERVIEWER: 'Managerial discussions',
+  HR: 'Closing conversations',
+  VOLUNTEER: 'Floor support',
+};
+
+const emptyForm = {
+  name: '',
+  login: '',
+  password: '',
+  role: 'VOLUNTEER',
+  driveId: '',
+};
+
+export default function Users() {
+  const { user: me, loading: authLoading } = useAuth();
+  const [roles, setRoles] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [drives, setDrives] = useState([]);
+  const [form, setForm] = useState(emptyForm);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState('ALL');
+
+  function load() {
+    return Promise.all([
+      api('/api/roles'),
+      api('/api/users'),
+      api('/api/drives'),
+    ]).then(([roleData, userData, driveData]) => {
+      setRoles(roleData.roles || []);
+      setUsers(userData.users || []);
+      setDrives(driveData.drives || []);
+    }).catch((err) => setError(err.message));
+  }
+
+  useEffect(() => {
+    if (me?.role === 'ADMIN') load();
+  }, [me?.role]);
+
+  if (authLoading) return <main className="dash-main"><p className="muted">Loading…</p></main>;
+  if (!me || me.role !== 'ADMIN') return <Navigate to="/" replace />;
+
+  function update(event) {
+    const { name, value } = event.target;
+    setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  async function createUser(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api('/api/users', {
+        method: 'POST',
+        body: {
+          ...form,
+          driveId: form.role === 'ADMIN' ? null : Number(form.driveId || 0) || null,
+        },
+      });
+      setForm(emptyForm);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeUser(user) {
+    const role = ROLE_CATALOG.find((item) => item.id === user.role)?.label || user.role;
+    if (!window.confirm(`Delete ${user.name} (${role})?\n\nThis removes their user access. Desk links already shared stay until you change Setup.`)) {
+      return;
+    }
+    setError('');
+    try {
+      await api(`/api/users/${user.id}`, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function resetPassword(user) {
+    if (!window.confirm(`Reset password for ${user.name} to campus123?`)) return;
+    setError('');
+    try {
+      const data = await api(`/api/users/${user.id}/reset-password`, {
+        method: 'POST',
+        body: { password: 'campus123' },
+      });
+      window.alert(`${user.name}\nLogin: ${data.login || user.login}\nPassword: ${data.temporaryPassword || 'campus123'}`);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  const visible = users.filter((user) => filter === 'ALL' || user.role === filter);
+  const roleSections = useMemo(() => {
+    return ROLE_CATALOG
+      .map((role) => ({
+        role,
+        people: visible
+          .filter((user) => user.role === role.id)
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      }))
+      .filter((section) => section.people.length > 0);
+  }, [visible]);
+  const needsDrive = form.role !== 'ADMIN';
+  const needsPassword = form.role === 'ADMIN' || form.role === 'HR' || form.role === 'VOLUNTEER';
+
+  return (
+    <>
+      <header className="dash-top">
+        <div className="dash-top-left">
+          <p className="dash-kicker">Campus recruitment portal</p>
+          <h1>User management</h1>
+          <p className="dash-sub">GD and interview desks get a login automatically. Default password is campus123.</p>
+        </div>
+        <div className="dash-top-right">
+          <Link className="button" to="/">Dashboard</Link>
+        </div>
+      </header>
+
+      <main className="dash-main stack">
+        {error && <p className="banner">{error}</p>}
+
+        <section className="card">
+          <div className="section-head">
+            <h2>Roles</h2>
+            <span className="ops-summary">{roles.length || ROLE_CATALOG.length} defined</span>
+          </div>
+          <div className="role-grid">
+            {(roles.length ? roles : ROLE_CATALOG).map((role) => (
+              <article key={role.id} className="role-card">
+                <strong>{role.label}</strong>
+                <span className="muted">{role.summary}</span>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="card stack">
+          <div className="section-head">
+            <h2>Add a person</h2>
+          </div>
+          <form className="stack" onSubmit={createUser}>
+            <div className="form-grid">
+              <label>
+                <span>Name</span>
+                <input name="name" value={form.name} onChange={update} required />
+              </label>
+              <label>
+                <span>Role</span>
+                <select name="role" value={form.role} onChange={update}>
+                  {ROLE_CATALOG.map((role) => (
+                    <option key={role.id} value={role.id}>{role.label}</option>
+                  ))}
+                </select>
+              </label>
+              {needsDrive && (
+                <label>
+                  <span>Drive</span>
+                  <select name="driveId" value={form.driveId} onChange={update} required>
+                    <option value="">Pick a drive</option>
+                    {drives.map((drive) => (
+                      <option key={drive.id} value={drive.id}>{drive.collegeName}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                <span>Login</span>
+                <input name="login" value={form.login} onChange={update} placeholder="optional for desk-linked roles" />
+              </label>
+              <label>
+                <span>Password{needsPassword ? '' : ' (optional)'}</span>
+                <input
+                  type="password"
+                  name="password"
+                  value={form.password}
+                  onChange={update}
+                  required={needsPassword}
+                  autoComplete="new-password"
+                />
+              </label>
+            </div>
+            <p className="muted">
+              GD / L1 / L2 / Managerial / HR desks created in Setup are linked here automatically.
+              Volunteers and extra HR or Admin people can be added with a login.
+            </p>
+            <div className="row">
+              <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Add user'}</button>
+            </div>
+          </form>
+        </section>
+
+        <section className="card live-card">
+          <div className="section-head">
+            <h2>People by role</h2>
+            <label className="drive-pick">
+              <span className="sr-only">Filter role</span>
+              <select aria-label="Filter role" value={filter} onChange={(event) => setFilter(event.target.value)}>
+                <option value="ALL">All roles</option>
+                {ROLE_CATALOG.map((role) => (
+                  <option key={role.id} value={role.id}>{role.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          {roleSections.length === 0 ? (
+            <p className="muted">No people for this filter yet.</p>
+          ) : (
+            <div className="user-role-sections">
+              {roleSections.map(({ role, people }) => (
+                <section key={role.id} className="user-role-block">
+                  <header className="user-role-head">
+                    <div>
+                      <p className="user-role-kicker">{role.short}</p>
+                      <h3>{role.label}</h3>
+                      <p className="muted">{ROLE_SECTION_COPY[role.id] || role.summary}</p>
+                    </div>
+                    <span className="ops-summary">{people.length} {people.length === 1 ? 'person' : 'people'}</span>
+                  </header>
+                  <div className="table-wrap">
+                    <table className="ops-table">
+                      <thead>
+                        <tr>
+                          <th>Name</th>
+                          <th>Login</th>
+                          <th>Password</th>
+                          <th>Drive</th>
+                          <th>Status</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {people.map((user) => {
+                          const drive = drives.find((item) => item.id === user.driveId);
+                          return (
+                            <tr key={user.id}>
+                              <td>
+                                <div className="ops-person">
+                                  <span className="avatar" aria-hidden="true">
+                                    {user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || 'U'}
+                                  </span>
+                                  <strong>{user.name}</strong>
+                                </div>
+                              </td>
+                              <td><code className="cand-reg">{user.login || '—'}</code></td>
+                              <td>
+                                {user.role === 'ADMIN' ? (
+                                  <span className="muted">Team password</span>
+                                ) : (
+                                  <code className="cand-reg">{user.initialPassword || 'campus123'}</code>
+                                )}
+                              </td>
+                              <td>{user.role === 'ADMIN' ? 'All drives' : (drive?.collegeName || '—')}</td>
+                              <td>
+                                <span className={`pill ${user.active ? 'good' : 'hold'}`}>
+                                  {user.active ? 'Active' : 'Off'}
+                                </span>
+                              </td>
+                              <td className="user-row-actions">
+                                {user.role !== 'ADMIN' && (
+                                  <button
+                                    type="button"
+                                    className="button quiet-link"
+                                    onClick={() => resetPassword(user)}
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="icon-remove"
+                                  aria-label={`Delete ${user.name}`}
+                                  title="Delete user"
+                                  onClick={() => removeUser(user)}
+                                >
+                                  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+                                    <path fill="currentColor" d="M9 3h6l1 2h4v2H4V5h4l1-2zm1 6h2v9h-2V9zm4 0h2v9h-2V9zM7 9h2v9H7V9zm-1 12h12a1 1 0 0 0 1-1V8H5v12a1 1 0 0 0 1 1z" />
+                                  </svg>
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </>
+  );
+}
